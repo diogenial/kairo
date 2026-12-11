@@ -50,11 +50,30 @@ export default function AccountPage() {
     return () => { active = false; };
   }, []);
 
-  useEffect(()=>{if(!user?.email_confirmed_at||recovery)return;const next=new URLSearchParams(window.location.search).get("next");if(next&&/^\/kairo(?:\/[a-zA-Z0-9/_-]+)?$/.test(next))window.location.replace(next);},[user,recovery]);
+  useEffect(()=>{if(!user?.email_confirmed_at||recovery)return;const next=new URLSearchParams(window.location.search).get("next");if(next&&/^\/(?:kairo(?:\/[a-zA-Z0-9/_-]+)?|dashboard|plan|results|quiz)$/.test(next))window.location.replace(next);},[user,recovery]);
   async function run(action: () => Promise<void>) {
     setBusy(true); setMessage("");
     try { await action(); } catch (error) { setMessage(error instanceof Error ? error.message : "Əməliyyat alınmadı."); }
     finally { setBusy(false); }
+  }
+
+  async function signInWithGoogle() {
+    await run(async () => {
+      const requestedNext = new URLSearchParams(window.location.search).get("next");
+      const safeNext = requestedNext && /^\/(?:kairo(?:\/[a-zA-Z0-9/_-]+)?|dashboard|plan|results|quiz)$/.test(requestedNext)
+        ? requestedNext
+        : "/dashboard";
+      const redirect = new URL("/account", window.location.origin);
+      redirect.searchParams.set("next", safeNext);
+      const { error } = await getSupabase().auth.signInWithOAuth({
+        provider: "google",
+        options: {
+          redirectTo: redirect.toString(),
+          queryParams: { prompt: "select_account" },
+        },
+      });
+      if (error) throw new Error("Google girişi başlamadı. Bir az sonra yenidən cəhd edin.");
+    });
   }
 
   function submit(event: FormEvent) {
@@ -95,7 +114,10 @@ export default function AccountPage() {
           trackActivity("auth.signed_out"); await flushActivity();
           const { error } = await getSupabase().auth.signOut(); if (error) throw error;
           clearLearningData(); localStorage.removeItem("kairo.cloud.owner"); setUser(null); setAdmin(false); setMessage("Hesabdan çıxıldı. Bu cihazdakı təhsil məlumatları təmizləndi.");
-        })}><LogOut className="mr-2 size-4" />Çıxış</Button></div><p className="text-xs text-zinc-500">Çıxışdan əvvəl məlumatların bazaya saxlanır. Çıxış cihazdakı təhsil məlumatlarını təmizləyir.</p></div> : <form onSubmit={submit} className="mt-6 space-y-4">
+        })}><LogOut className="mr-2 size-4" />Çıxış</Button></div><p className="text-xs text-zinc-500">Çıxışdan əvvəl məlumatların bazaya saxlanır. Çıxış cihazdakı təhsil məlumatlarını təmizləyir.</p></div> : <>
+          {!recovery && <button type="button" disabled={busy} onClick={() => void signInWithGoogle()} className="mt-6 flex w-full items-center justify-center gap-3 rounded-xl border border-white/20 bg-white px-4 py-3 font-medium text-[#202124] transition hover:bg-zinc-100 disabled:cursor-wait disabled:opacity-60"><svg aria-hidden="true" viewBox="0 0 48 48" className="size-5"><path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.01 13.22l7.98 6.19C11.88 13.72 17.43 9.5 24 9.5Z"/><path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.75 7.18l7.73 6C44.43 37.98 46.98 31.88 46.98 24.55Z"/><path fill="#FBBC05" d="M9.99 28.59A14.4 14.4 0 0 1 9.22 24c0-1.59.28-3.13.77-4.59l-7.98-6.2A23.9 23.9 0 0 0 0 24c0 3.87.93 7.53 2.58 10.78l7.41-6.19Z"/><path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.91-5.8l-7.73-6C30.03 37.88 27.2 39 24 39c-6.57 0-12.12-4.22-14.01-10.09l-7.98 6.19C6.51 42.62 14.62 48 24 48Z"/></svg>{busy ? "Google-a qoşulur…" : "Google hesabı ilə davam et"}</button>}
+          {!recovery && <div className="my-5 flex items-center gap-3 text-xs text-zinc-500"><span className="h-px flex-1 bg-white/10"/><span>və ya e-poçtla</span><span className="h-px flex-1 bg-white/10"/></div>}
+          <form onSubmit={submit} className={recovery ? "mt-6 space-y-4" : "space-y-4"}>
           {!recovery && <label className="block text-sm">E-poçt<input type="email" required autoComplete="email" value={email} onChange={e => setEmail(e.target.value)} className="mt-2 w-full rounded-xl border border-white/15 bg-black/20 px-4 py-3" /></label>}
           <label className="block text-sm">Şifrə<input type="password" required minLength={signup || recovery ? 10 : 1} maxLength={128} autoComplete={signup || recovery ? "new-password" : "current-password"} value={password} onChange={e => setPassword(e.target.value)} className="mt-2 w-full rounded-xl border border-white/15 bg-black/20 px-4 py-3" /></label>
           <Button type="submit" className="w-full" disabled={busy}>{busy ? "Gözləyin…" : recovery ? "Şifrəni yenilə" : signup ? "Qeydiyyatdan keç" : "Daxil ol"}</Button>
@@ -105,7 +127,8 @@ export default function AccountPage() {
             if (error) throw new Error("Sorğu göndərilmədi. Bir az sonra yenidən cəhd edin.");
             setMessage("Hesab mövcuddursa, şifrə bərpa keçidi e-poçtunuza göndərildi.");
           })}>Şifrəni unutmusunuz?</button></>}
-        </form>}
+          </form>
+        </>}
       </section>
       <section className="rounded-3xl border border-white/10 bg-white/5 p-6 md:p-8"><Cloud className="mb-5 size-8 text-red-400" /><h2 className="text-xl font-semibold">Bulud yaddaşı</h2><p className="mt-4 text-sm leading-6 text-zinc-400">Profil, sınaq nəticələri, cavablar, fəaliyyət tarixçəsi və təhsil planı yalnız sənin hesabına bağlı saxlanılır. Dəyişikliklər avtomatik bazaya yazılır. Bağlantı kəsilsə, yenidən qoşulanda təkrar göndərilir.</p><div className="mt-6 flex flex-wrap gap-3"><Button disabled={!user || busy} onClick={() => void run(async () => { await saveToCloud(); setMessage("Təhsil məlumatların bazada saxlanıldı."); })}><Cloud className="mr-2 size-4" />Bazaya saxla</Button><Button disabled={!user || busy} variant="secondary" onClick={() => {
         if (!window.confirm("Bu cihazdakı təhsil məlumatları bazadakı nüsxə ilə əvəzlənəcək. Davam edilsin?")) return;
