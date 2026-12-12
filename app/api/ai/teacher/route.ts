@@ -7,7 +7,7 @@ import { numericValue, verifyLinearAnswer } from "@/lib/kairo/math-check";
 import type { TutorState } from "@/lib/kairo/types";
 export const maxDuration = 300;
 export async function POST(request: Request) {
-  const denied = await requireAIAccess(request);
+  const denied = await requireAIAccess(request, 300000);
   if (denied) return denied;
   const db = createClient(
     process.env.NEXT_PUBLIC_SUPABASE_URL!,
@@ -27,6 +27,7 @@ export async function POST(request: Request) {
     request_id: string;
     message: string;
     action: string;
+    image?: string;
   } | null = null;
   async function rpc<T>(operation: string, payload: object): Promise<T> {
     const { data, error } = await db.rpc("kairo_api", { operation, payload });
@@ -43,6 +44,7 @@ export async function POST(request: Request) {
       typeof body.request_id !== "string" ||
       typeof body.message !== "string" ||
       body.message.length > 6000 ||
+      (body.image !== undefined && (typeof body.image !== "string" || body.image.length > 270000 || !/^data:image\/webp;base64,[A-Za-z0-9+/=]+$/.test(body.image))) ||
       ![
         "message",
         "hint1",
@@ -59,13 +61,16 @@ export async function POST(request: Request) {
       );
     if (!process.env.ACTIVITY_SERVER_SECRET)
       throw new Error("Teacher server attestation missing");
+    const bodyImage = typeof body.image === "string" ? body.image : undefined;
     turn = {
       id: body.id,
       request_id: body.request_id,
-      message: body.message,
+      message: body.message.trim() || (bodyImage ? "Şəkildəki sualı oxu və mənə anlamaqda kömək et." : ""),
       action: body.action,
+      ...(bodyImage ? { image: bodyImage } : {}),
     };
-    const state = await rpc<TutorState>("tutor.begin", turn);
+    const storedTurn = { id: turn.id, request_id: turn.request_id, message: turn.message, action: turn.action };
+    const state = await rpc<TutorState>("tutor.begin", storedTurn);
     if (
       state.messages.some(
         (m) =>
@@ -122,12 +127,13 @@ export async function POST(request: Request) {
         verification: checked,
         verificationKey:
           turn.action === "solution" ? context.verification_key : null,
+        image: turn.image,
       },
       request.signal,
     );
     return NextResponse.json(
       await rpc<TutorState>("tutor.finish", {
-        ...turn,
+        ...storedTurn,
         answer,
         verified: checked === true,
       }),
@@ -161,3 +167,4 @@ export async function POST(request: Request) {
     );
   }
 }
+
