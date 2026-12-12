@@ -1,6 +1,8 @@
 "use client";
 import Link from "next/link";
+import Image from "next/image";
 import { useEffect, useRef, useState } from "react";
+import { ImagePlus, SendHorizontal, X } from "lucide-react";
 import { getSupabase } from "@/lib/supabase/client";
 import { kairo, useKairo, dateTime } from "@/lib/kairo/client";
 import type { TutorSession, TutorState } from "@/lib/kairo/types";
@@ -17,6 +19,8 @@ export function TeacherWorkspace({ compact = false }: { compact?: boolean }) {
     [statement, setStatement] = useState(""),
     [sourceQuestion,setSourceQuestion]=useState<string|null>(null),
     [message, setMessage] = useState(""),
+    [attachment, setAttachment] = useState<{ data: string; preview: string; name: string } | null>(null),
+    [retryImage, setRetryImage] = useState<string | null>(null),
     [error, setError] = useState(""),
     [busy, setBusy] = useState(false),
     [report, setReport] = useState<string | null>(null),
@@ -91,8 +95,29 @@ export function TeacherWorkspace({ compact = false }: { compact?: boolean }) {
       setError((e as Error).message);
     }
   }
+  async function attachImage(file?: File) {
+    if (!file) return;
+    setError("");
+    try {
+      if (!file.type.startsWith("image/") || file.size > 12000000) throw new Error("12 MB-dan kiçik şəkil seç. JPG, PNG, WebP və HEIC şəkilləri dəstəklənir.");
+      const bitmap = await createImageBitmap(file);
+      const scale = Math.min(1, 1200 / Math.max(bitmap.width, bitmap.height));
+      const canvas = document.createElement("canvas");
+      canvas.width = Math.max(1, Math.round(bitmap.width * scale)); canvas.height = Math.max(1, Math.round(bitmap.height * scale));
+      canvas.getContext("2d")!.drawImage(bitmap, 0, 0, canvas.width, canvas.height); bitmap.close();
+      let blob: Blob | null = null;
+      for (const quality of [0.78, 0.68, 0.58, 0.48]) {
+        blob = await new Promise(resolve => canvas.toBlob(resolve, "image/webp", quality));
+        if (blob && blob.size <= 190000) break;
+      }
+      if (!blob || blob.size > 190000) throw new Error("Şəkil sıxıldıqdan sonra da böyükdür. Daha kiçik şəkil seç.");
+      const data = await new Promise<string>((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>typeof reader.result==="string"?resolve(reader.result):reject(new Error("Şəkil oxunmadı."));reader.onerror=()=>reject(new Error("Şəkil oxunmadı."));reader.readAsDataURL(blob!);});
+      setAttachment({ data, preview: URL.createObjectURL(blob), name: file.name.slice(0,100) });
+    } catch (e) { setError(e instanceof Error ? e.message : "Şəkil əlavə edilmədi."); }
+  }
   async function send(action = "message", again = false, target: TutorState|null = lesson, firstMessage?:string) {
     if (!target || (busy && !firstMessage)) return;
+    const image = again ? retryImage : attachment?.data ?? undefined;
     const text =
       firstMessage || message.trim() ||
       (
@@ -103,14 +128,15 @@ export function TeacherWorkspace({ compact = false }: { compact?: boolean }) {
           solution: "Tam həlli açmaq istəyirəm.",
           practice: "Bu anlayış üzrə yeni məşq ver.",
         } as Record<string, string>
-      )[action];
+      )[action] || (image ? "Şəkildəki sualı oxu və mənə anlamaqda kömək et." : "");
     if (!text && !again) return;
+    const persistedMessage = image ? `[Şəkil əlavə edildi]\n${text}` : text;
     const turn = again
       ? retry
       : {
           id: target.session.id,
           request_id: crypto.randomUUID(),
-          message: text,
+          message: persistedMessage,
           action,
         };
     if (!turn) return;
@@ -129,16 +155,19 @@ export function TeacherWorkspace({ compact = false }: { compact?: boolean }) {
           "Content-Type": "application/json",
           Authorization: `Bearer ${session.access_token}`,
         },
-        body: JSON.stringify(turn),
+        body: JSON.stringify({ ...turn, ...(image ? { image } : {}) }),
         signal: controller.current.signal,
       });
       const result = await response.json();
       if (!response.ok) throw new Error(result.error ?? "Cavab alınmadı.");
       setLesson(result);
       setMessage("");
+      if (attachment?.preview) URL.revokeObjectURL(attachment.preview);
+      setAttachment(null); setRetryImage(null);
       setRetry(null);
       list.refresh();
     } catch (e) {
+      if (image) setRetryImage(image);
       setError(
         e instanceof Error && e.name === "AbortError"
           ? "Cavab dayandırıldı. Sessiya saxlanılıb."
@@ -327,6 +356,7 @@ export function TeacherWorkspace({ compact = false }: { compact?: boolean }) {
                           : ""}
                       </span>
                       <MathContent>{m.content}</MathContent>
+                      {m.role === "user" && m.content.startsWith("[Şəkil əlavə edildi]") && <span className="teacher-image-note">Şəkil bu söhbət növbəsində AI müəllimə ötürüldü.</span>}
                       {m.role === "assistant" && (
                         <button
                           className="message-report"
@@ -342,7 +372,7 @@ export function TeacherWorkspace({ compact = false }: { compact?: boolean }) {
                     </article>
                   ))}
                   {busy && (
-                    <p role="status">Müəllim növbəti addımı hazırlayır…</p>
+                    <p role="status" className="teacher-thinking"><span aria-hidden="true"><i/><i/><i/></span>Sokrat növbəti addımı hazırlayır…</p>
                   )}
                   <div ref={bottom} />
                 </div>
@@ -402,8 +432,10 @@ export function TeacherWorkspace({ compact = false }: { compact?: boolean }) {
                     maxLength={6000}
                     value={message}
                     onChange={(e) => setMessage(e.target.value)}
+                    onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); if (!busy && (message.trim() || attachment)) void send(); } }}
                     placeholder="Cəhdini və ya növbəti sualını yaz…"
                   />
+                  {attachment && <div className="teacher-attachment"><Image unoptimized src={attachment.preview} alt="Göndəriləcək şəkil" width={56} height={56}/><span>{attachment.name}</span><button type="button" aria-label="Şəkli sil" onClick={() => { URL.revokeObjectURL(attachment.preview); setAttachment(null); }}><X size={16}/></button></div>}
                   <div className="module-actions">
                     {busy ? (
                       <button
@@ -415,12 +447,8 @@ export function TeacherWorkspace({ compact = false }: { compact?: boolean }) {
                       </button>
                     ) : (
                       <>
-                        <button
-                          className="module-button primary"
-                          disabled={!message.trim()}
-                        >
-                          Göndər
-                        </button>
+                        <label className="module-button teacher-upload-button"><ImagePlus size={16}/> Şəkil əlavə et<input type="file" accept="image/*" className="sr-only" onChange={e=>{void attachImage(e.target.files?.[0]);e.currentTarget.value="";}}/></label>
+                        <button className="module-button primary" disabled={!message.trim() && !attachment}><SendHorizontal size={15}/> Göndər</button>
                         <button
                           type="button"
                           className="module-button"
@@ -520,3 +548,4 @@ export function TeacherWorkspace({ compact = false }: { compact?: boolean }) {
     </div>
   );
 }
+
