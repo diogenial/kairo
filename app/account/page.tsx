@@ -4,7 +4,7 @@ import { trackActivity, flushActivity } from "@/lib/activity-client";
 import Link from "next/link";
 import { useEffect, useState, type FormEvent } from "react";
 import type { User } from "@supabase/supabase-js";
-import { Cloud, Download, LogOut, ShieldCheck, UserRound } from "lucide-react";
+import { ArrowRight, BadgeCheck, BookOpen, Cloud, Download, GraduationCap, KeyRound, LayoutDashboard, LogOut, ShieldCheck, UserRound } from "lucide-react";
 import { WorkspaceHeading } from "@/components/layout/workspace-heading";
 import { Navbar } from "@/components/layout/navbar";
 import { Footer } from "@/components/layout/footer";
@@ -24,6 +24,16 @@ export default function AccountPage() {
   const [message, setMessage] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [cloudStatus, setCloudStatus] = useState("Dəyişikliklər avtomatik sinxronlaşdırılır.");
+
+  useEffect(() => {
+    const onStatus = (event: Event) => {
+      const detail = (event as CustomEvent<string>).detail;
+      if (detail) setCloudStatus(detail);
+    };
+    window.addEventListener("kairo:cloud-status", onStatus);
+    return () => window.removeEventListener("kairo:cloud-status", onStatus);
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -103,18 +113,38 @@ export default function AccountPage() {
     });
   }
 
-  return <div className="kairo-page"><Navbar /><main id="main-content" tabIndex={-1} className="mx-auto w-full max-w-4xl flex-1 px-4 py-12 md:py-20">
-    <WorkspaceHeading index="07 / HESABIN" title="Təhsil yolun, bir yerdə." description="Profilin, nəticələrin və fərdi planın. Harada olursan ol, qaldığın yerdən davam et." />
-    {user && <><StudentIdentity/><ProfileEditor userId={user.id} /></>}
-    {loading ? <p role="status">Hesab yoxlanılır…</p> : <div className="grid gap-6 md:grid-cols-2">
+  return <div className="kairo-page"><Navbar /><main id="main-content" tabIndex={-1} className="mx-auto w-full max-w-6xl flex-1 px-4 py-10 md:px-6 md:py-16">
+    <WorkspaceHeading index="07 / HESAB MƏRKƏZİ" title={user ? "Hesab ayarları" : "Təhsil yolun, bir yerdə."} description={user ? "Profilini, öyrənmə məlumatlarını və hesab təhlükəsizliyini idarə et." : "Profilin, nəticələrin və fərdi planın. Harada olursan ol, qaldığın yerdən davam et."} />
+    {loading ? <p role="status">Hesab yoxlanılır…</p> : user ? <div className="grid items-start gap-6 lg:grid-cols-[220px_minmax(0,1fr)]">
+      <aside className="kairo-card account-center-menu rounded-2xl p-4 lg:sticky lg:top-24" aria-label="Hesab bölmələri">
+        <p className="eyebrow px-3 py-2">HESABIN</p>
+        <nav className="grid gap-1" aria-label="Hesab naviqasiyası">
+          <a className="account-center-nav-link" href="#account-overview"><UserRound size={16}/> Ümumi baxış</a>
+          <a className="account-center-nav-link" href="#profile-settings"><BadgeCheck size={16}/> Şəxsi profil</a>
+          <a className="account-center-nav-link" href="#account-security"><KeyRound size={16}/> Hesab və giriş</a>
+          <a className="account-center-nav-link" href="#account-learning"><BookOpen size={16}/> Təhsil bölmələri</a>
+          <a className="account-center-nav-link" href="#account-sync"><Cloud size={16}/> Bulud yaddaşı</a>
+          {admin && <Link className="account-center-nav-link" href="/admin"><ShieldCheck size={16}/> Admin paneli</Link>}
+        </nav>
+      </aside>
+      <div className="grid min-w-0 gap-5">
+        <section id="account-overview" className="kairo-card scroll-mt-24 rounded-2xl p-5 md:p-7">
+          <div className="mb-5 flex flex-wrap items-start justify-between gap-4"><div><p className="eyebrow">ŞƏXSİ HESAB</p><h2 className="mt-2 text-2xl font-semibold">Xoş gəldin{user.user_metadata?.full_name ? `, ${String(user.user_metadata.full_name).split(" ")[0]}` : ""}</h2><p className="kairo-muted mt-2 text-sm">Hesab məlumatların və şagird identifikatorun.</p></div><span className="inline-flex items-center gap-2 rounded-full border border-white/10 px-3 py-2 text-xs"><BadgeCheck size={15} className="text-red-400"/>{admin ? "Administrator" : "Təsdiqlənmiş hesab"}</span></div>
+          <StudentIdentity />
+        </section>
+        <ProfileEditor userId={user.id} />
+        <section id="account-security" className="kairo-card scroll-mt-24 rounded-2xl p-5 md:p-7">
+          <div className="flex items-start gap-4"><div className="grid size-11 shrink-0 place-items-center rounded-xl bg-red-500/10 text-red-400"><KeyRound size={20}/></div><div className="min-w-0 flex-1"><h2 className="text-lg font-semibold">Hesab və təhlükəsizlik</h2><p className="kairo-muted mt-1 text-sm">Giriş üsulunu yoxla və sessiyalarını idarə et.</p></div></div>
+          <div className="mt-5 grid gap-3 sm:grid-cols-2"><div className="rounded-xl border border-white/10 p-4"><p className="eyebrow">E-POÇT</p><p className="mt-2 break-all text-sm">{user.email || "E-poçt göstərilməyib"}</p><p className="kairo-muted mt-1 text-xs">{user.email_confirmed_at ? "Təsdiqlənib" : "Təsdiq gözləyir"}</p></div><div className="rounded-xl border border-white/10 p-4"><p className="eyebrow">GİRİŞ ÜSULU</p><p className="mt-2 text-sm">{Array.isArray(user.app_metadata?.providers) ? user.app_metadata.providers.map((provider: string) => provider === "google" ? "Google" : provider === "email" ? "E-poçt və şifrə" : provider).join(" · ") : "Hesab girişi"}</p><p className="kairo-muted mt-1 text-xs">Giriş üsulları məxfi saxlanılır.</p></div></div>
+          <div className="mt-4 flex flex-wrap items-center justify-between gap-3"><button type="button" disabled={busy || !user.email} className="account-center-action" onClick={() => void run(async () => { const { error } = await getSupabase().auth.resetPasswordForEmail(user.email!, { redirectTo: `${window.location.origin}/account` }); if (error) throw new Error("Şifrə bərpa keçidi göndərilmədi."); setMessage("Hesab mövcuddursa, şifrə yeniləmə keçidi e-poçtuna göndərildi."); })}><KeyRound size={15}/> Şifrəni yenilə</button><button type="button" disabled={busy} className="account-center-action account-center-action-danger" onClick={() => { if (!window.confirm("Hesab bütün cihazlardan çıxarılacaq. Davam edilsin?")) return; void run(async () => { trackActivity("auth.signed_out"); await flushActivity();
+          const { error } = await getSupabase().auth.signOut({ scope: "global" }); if (error) throw error; clearLearningData(); localStorage.removeItem("kairo.cloud.owner"); setUser(null); setAdmin(false); setMessage("Hesab bütün cihazlardan çıxarıldı."); }); }}><LogOut size={15}/> Bütün cihazlardan çıxış</button></div>
+        </section>
+        <section id="account-learning" className="kairo-card scroll-mt-24 rounded-2xl p-5 md:p-7"><p className="eyebrow">DAVAM ET</p><h2 className="mt-2 text-lg font-semibold">Təhsil bölmələrin</h2><div className="mt-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-4"><Link className="account-center-shortcut" href="/dashboard"><LayoutDashboard size={18}/><span><strong>İnkişaf</strong><small>Gündəlik irəliləyişin</small></span><ArrowRight size={15}/></Link><Link className="account-center-shortcut" href="/results"><BookOpen size={18}/><span><strong>Nəticələr</strong><small>Sınaq tarixçən</small></span><ArrowRight size={15}/></Link><Link className="account-center-shortcut" href="/plan"><BadgeCheck size={18}/><span><strong>Təhsil planı</strong><small>Fərdi planların</small></span><ArrowRight size={15}/></Link><Link className="account-center-shortcut" href="/kairo/university-goals"><GraduationCap size={18}/><span><strong>Universitet hədəfi</strong><small>İxtisas seçimin</small></span><ArrowRight size={15}/></Link></div></section>
+        <section id="account-sync" className="kairo-card scroll-mt-24 rounded-2xl p-5 md:p-6"><div className="flex flex-wrap items-center justify-between gap-4"><div className="flex min-w-0 items-center gap-3"><div className="grid size-10 shrink-0 place-items-center rounded-xl bg-red-500/10 text-red-400"><Cloud size={19}/></div><div><h2 className="font-semibold">Bulud yaddaşı</h2><p className="kairo-muted mt-1 text-xs" role="status">{cloudStatus}</p></div></div><div className="flex flex-wrap gap-2"><Button size="sm" disabled={busy} onClick={() => void run(async () => { await saveToCloud(); setCloudStatus("Məlumatlar indi bazaya saxlanıldı."); setMessage("Təhsil məlumatların bazada saxlanıldı."); })}><Cloud className="mr-2 size-4"/>İndi saxla</Button><Button size="sm" variant="secondary" disabled={busy} onClick={() => { if (!window.confirm("Bu cihazdakı təhsil məlumatları bazadakı nüsxə ilə əvəzlənəcək. Davam edilsin?")) return; void run(async () => { await restoreFromCloud(); setCloudStatus("Bazadakı məlumatlar bu cihaza bərpa edildi."); setMessage("Məlumatlar bərpa olundu. Dashboard-a keçə bilərsiniz."); }); }}><Download className="mr-2 size-4"/>Bərpa et</Button></div></div><p className="kairo-muted mt-3 text-xs">Bərpa bu cihazdakı təhsil məlumatlarını əvəz edə bilər. Tema və dil seçimin toxunulmaz qalır.</p></section>
+      </div>
+    </div> : <div className="mx-auto grid w-full max-w-xl gap-6">
       <section className="rounded-3xl border border-white/10 bg-white/5 p-6 md:p-8">
-        <UserRound className="mb-5 size-8 text-red-400" /><h2 className="text-xl font-semibold">{recovery ? "Yeni şifrə" : user ? "Hesabın" : signup ? "Hesab yarat" : "Xoş gəldin"}</h2>
-        {user && !recovery ? <div className="mt-5 space-y-5"><p className="break-all text-zinc-300">{user.email}</p><p className="text-sm text-zinc-400">E-poçt təsdiqlənib · {admin ? "Administrator" : "Şagird"}</p>{admin && <Link className="inline-flex items-center gap-2 rounded-xl bg-red-500 px-5 py-3 font-semibold text-white" href="/admin"><ShieldCheck className="size-4" />Admin paneli</Link>}<div><Button disabled={busy} variant="secondary" onClick={() => void run(async () => {
-          await saveToCloud();
-          trackActivity("auth.signed_out"); await flushActivity();
-          const { error } = await getSupabase().auth.signOut(); if (error) throw error;
-          clearLearningData(); localStorage.removeItem("kairo.cloud.owner"); setUser(null); setAdmin(false); setMessage("Hesabdan çıxıldı. Bu cihazdakı təhsil məlumatları təmizləndi.");
-        })}><LogOut className="mr-2 size-4" />Çıxış</Button></div><p className="text-xs text-zinc-500">Çıxışdan əvvəl məlumatların bazaya saxlanır. Çıxış cihazdakı təhsil məlumatlarını təmizləyir.</p></div> : <>
+        <UserRound className="mb-5 size-8 text-red-400" /><h2 className="text-xl font-semibold">{recovery ? "Yeni şifrə" : signup ? "Hesab yarat" : "Xoş gəldin"}</h2>
           {!recovery && <button type="button" disabled={busy} onClick={() => void signInWithGoogle()} className="mt-6 flex w-full items-center justify-center gap-3 rounded-xl border border-white/20 bg-white px-4 py-3 font-medium text-[#202124] transition hover:bg-zinc-100 disabled:cursor-wait disabled:opacity-60"><svg aria-hidden="true" viewBox="0 0 48 48" className="size-5"><path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.01 13.22l7.98 6.19C11.88 13.72 17.43 9.5 24 9.5Z"/><path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.75 7.18l7.73 6C44.43 37.98 46.98 31.88 46.98 24.55Z"/><path fill="#FBBC05" d="M9.99 28.59A14.4 14.4 0 0 1 9.22 24c0-1.59.28-3.13.77-4.59l-7.98-6.2A23.9 23.9 0 0 0 0 24c0 3.87.93 7.53 2.58 10.78l7.41-6.19Z"/><path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.91-5.8l-7.73-6C30.03 37.88 27.2 39 24 39c-6.57 0-12.12-4.22-14.01-10.09l-7.98 6.19C6.51 42.62 14.62 48 24 48Z"/></svg>{busy ? "Google-a qoşulur…" : "Google hesabı ilə davam et"}</button>}
           {!recovery && <div className="my-5 flex items-center gap-3 text-xs text-zinc-500"><span className="h-px flex-1 bg-white/10"/><span>və ya e-poçtla</span><span className="h-px flex-1 bg-white/10"/></div>}
           <form onSubmit={submit} className={recovery ? "mt-6 space-y-4" : "space-y-4"}>
@@ -128,12 +158,7 @@ export default function AccountPage() {
             setMessage("Hesab mövcuddursa, şifrə bərpa keçidi e-poçtunuza göndərildi.");
           })}>Şifrəni unutmusunuz?</button></>}
           </form>
-        </>}
       </section>
-      <section className="rounded-3xl border border-white/10 bg-white/5 p-6 md:p-8"><Cloud className="mb-5 size-8 text-red-400" /><h2 className="text-xl font-semibold">Bulud yaddaşı</h2><p className="mt-4 text-sm leading-6 text-zinc-400">Profil, sınaq nəticələri, cavablar, fəaliyyət tarixçəsi və təhsil planı yalnız sənin hesabına bağlı saxlanılır. Dəyişikliklər avtomatik bazaya yazılır. Bağlantı kəsilsə, yenidən qoşulanda təkrar göndərilir.</p><div className="mt-6 flex flex-wrap gap-3"><Button disabled={!user || busy} onClick={() => void run(async () => { await saveToCloud(); setMessage("Təhsil məlumatların bazada saxlanıldı."); })}><Cloud className="mr-2 size-4" />Bazaya saxla</Button><Button disabled={!user || busy} variant="secondary" onClick={() => {
-        if (!window.confirm("Bu cihazdakı təhsil məlumatları bazadakı nüsxə ilə əvəzlənəcək. Davam edilsin?")) return;
-        void run(async () => { await restoreFromCloud(); setMessage("Məlumatlar bərpa olundu. Dashboard-a keçə bilərsiniz."); });
-      }}><Download className="mr-2 size-4" />Bərpa et</Button></div><Link href="/dashboard" className="mt-6 inline-block text-sm text-red-400">Dashboard-a keç →</Link><p className="mt-6 text-xs leading-5 text-zinc-500">Bərpa bu cihazdakı təhsil məlumatlarını əvəz edir. Tema və dil seçimin saxlanılır.</p></section>
     </div>}
     {message && <p role="status" aria-live="polite" className="mt-6 rounded-2xl border border-red-400/20 bg-red-400/10 p-4 text-sm">{message}</p>}
   </main><Footer /></div>;
