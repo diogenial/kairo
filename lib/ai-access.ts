@@ -3,10 +3,10 @@ import { createClient } from "@supabase/supabase-js";
 import { NextResponse } from "next/server";
 
 // Verify access inside every AI handler, including compatibility routes.
-export async function requireAIAccess(request: Request) {
+export async function requireAIAccess(request: Request, maxBodyBytes = 150000) {
   const reply = (error: string, status: number) => NextResponse.json({ error }, { status, headers: { "Cache-Control": "no-store" } });
   const length = Number(request.headers.get("content-length") ?? 0);
-  if (length > 150000) return reply("Sorğu həddən artıq böyükdür.", 413);
+  if (length > maxBodyBytes) return reply("Sorğu həddən artıq böyükdür.", 413);
   const authorization = request.headers.get("authorization");
   if (!authorization?.startsWith("Bearer ")) return reply("AI-dan istifadə üçün hesabınıza daxil olun.", 401);
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
