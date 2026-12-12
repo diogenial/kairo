@@ -21,6 +21,7 @@ export function TeacherWorkspace({ compact = false }: { compact?: boolean }) {
     [message, setMessage] = useState(""),
     [attachment, setAttachment] = useState<{ data: string; preview: string; name: string } | null>(null),
     [retryImage, setRetryImage] = useState<string | null>(null),
+    [imagePreviews, setImagePreviews] = useState<Record<string, string>>({}),
     [error, setError] = useState(""),
     [busy, setBusy] = useState(false),
     [report, setReport] = useState<string | null>(null),
@@ -89,6 +90,7 @@ export function TeacherWorkspace({ compact = false }: { compact?: boolean }) {
     if (busy) return;
     try {
       setLesson(await kairo<TutorState>("tutor.get", { id }));
+      setImagePreviews({});
       setError("");
       setRetry(null);
     } catch (e) {
@@ -107,7 +109,7 @@ export function TeacherWorkspace({ compact = false }: { compact?: boolean }) {
       canvas.getContext("2d")!.drawImage(bitmap, 0, 0, canvas.width, canvas.height); bitmap.close();
       let blob: Blob | null = null;
       for (const quality of [0.78, 0.68, 0.58, 0.48]) {
-        blob = await new Promise(resolve => canvas.toBlob(resolve, "image/webp", quality));
+        blob = await new Promise(resolve => canvas.toBlob(resolve, "image/jpeg", quality));
         if (blob && blob.size <= 190000) break;
       }
       if (!blob || blob.size > 190000) throw new Error("Şəkil sıxıldıqdan sonra da böyükdür. Daha kiçik şəkil seç.");
@@ -140,6 +142,7 @@ export function TeacherWorkspace({ compact = false }: { compact?: boolean }) {
           action,
         };
     if (!turn) return;
+    if (image) setImagePreviews((previous) => ({ ...previous, [turn!.request_id]: image }));
     setRetry(turn);
     controller.current = new AbortController();
     setBusy(true);
@@ -225,6 +228,7 @@ export function TeacherWorkspace({ compact = false }: { compact?: boolean }) {
               disabled={busy}
               onClick={() => {
                 setLesson(null);
+                setImagePreviews({});
                 setRetry(null);
                 setSourceQuestion(null);
                 setError("");
@@ -356,7 +360,8 @@ export function TeacherWorkspace({ compact = false }: { compact?: boolean }) {
                           : ""}
                       </span>
                       <MathContent>{m.content}</MathContent>
-                      {m.role === "user" && m.content.startsWith("[Şəkil əlavə edildi]") && <span className="teacher-image-note">Şəkil bu söhbət növbəsində AI müəllimə ötürüldü.</span>}
+                      {m.role === "user" && imagePreviews[m.request_id] && <Image unoptimized className="teacher-message-image" src={imagePreviews[m.request_id]} alt="Göndərilən sual şəkli" width={320} height={240} />}
+                      {m.role === "user" && m.content.startsWith("[Şəkil əlavə edildi]") && <span className="teacher-image-note">{m.status === "complete" ? "Şəkil AI müəllimə ötürüldü." : m.status === "pending" ? "Şəkil göndərilir…" : "Şəkil yalnız bu cəhd üçün saxlanılıb."}</span>}
                       {m.role === "assistant" && (
                         <button
                           className="message-report"
