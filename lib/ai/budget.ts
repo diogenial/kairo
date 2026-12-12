@@ -50,7 +50,7 @@ export function reservationSize(body: ResponseCreateParamsNonStreaming): number 
         safeParts.push({ type: "input_text", text: part.text });
       } else if (part.type === "input_image" && typeof part.image_url === "string" &&
         part.image_url.length <= 270000 &&
-        /^data:image\\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(part.image_url) &&
+        part.image_url.startsWith("data:image/jpeg;base64,") && /^[A-Za-z0-9+/=]+$/.test(part.image_url.slice("data:image/jpeg;base64,".length)) &&
         (part.detail === undefined || ["auto", "low", "high"].includes(String(part.detail))) &&
         Object.keys(part).every(key => ["type", "image_url", "detail"].includes(key)) &&
         imageCount === 0) {
