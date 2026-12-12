@@ -91,6 +91,8 @@ export function TeacherWorkspace({ compact = false }: { compact?: boolean }) {
     try {
       setLesson(await kairo<TutorState>("tutor.get", { id }));
       setImagePreviews({});
+      setRetryImage(null);
+      setAttachment(null);
       setError("");
       setRetry(null);
     } catch (e) {
@@ -119,7 +121,7 @@ export function TeacherWorkspace({ compact = false }: { compact?: boolean }) {
   }
   async function send(action = "message", again = false, target: TutorState|null = lesson, firstMessage?:string) {
     if (!target || (busy && !firstMessage)) return;
-    const image = again ? retryImage : attachment?.data ?? undefined;
+    const image = again ? retryImage : attachment?.data ?? retryImage ?? undefined;
     const text =
       firstMessage || message.trim() ||
       (
@@ -229,6 +231,8 @@ export function TeacherWorkspace({ compact = false }: { compact?: boolean }) {
               onClick={() => {
                 setLesson(null);
                 setImagePreviews({});
+                setRetryImage(null);
+                setAttachment(null);
                 setRetry(null);
                 setSourceQuestion(null);
                 setError("");
@@ -440,7 +444,7 @@ export function TeacherWorkspace({ compact = false }: { compact?: boolean }) {
                     onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); if (!busy && (message.trim() || attachment)) void send(); } }}
                     placeholder="Cəhdini və ya növbəti sualını yaz…"
                   />
-                  {attachment && <div className="teacher-attachment"><Image unoptimized src={attachment.preview} alt="Göndəriləcək şəkil" width={56} height={56}/><span>{attachment.name}</span><button type="button" aria-label="Şəkli sil" onClick={() => { URL.revokeObjectURL(attachment.preview); setAttachment(null); }}><X size={16}/></button></div>}
+                  {attachment && <div className="teacher-attachment"><Image unoptimized src={attachment.preview} alt="Göndəriləcək şəkil" width={56} height={56}/><span>{attachment.name}</span><button type="button" aria-label="Şəkli sil" onClick={() => { URL.revokeObjectURL(attachment.preview); setAttachment(null); setRetryImage(null); }}><X size={16}/></button></div>}
                   <div className="module-actions">
                     {busy ? (
                       <button
