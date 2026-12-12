@@ -16,21 +16,57 @@ export function isAIBudgetError(error: unknown): boolean {
 }
 
 export function reservationSize(body: ResponseCreateParamsNonStreaming): number {
-  // Only text messages are eligible here. Disallow tools, images, persisted context,
-  // priority service, background jobs and future SDK parameters by construction.
   const allowed = new Set(["model", "input", "reasoning", "max_output_tokens", "store", "text"]);
   if (Object.keys(body).some(key => !allowed.has(key)) || body.model !== COMPLIMENTARY_MODEL || body.store !== false) throw new AIBudgetError();
   const output = body.max_output_tokens;
   if (!Number.isSafeInteger(output) || !output || output < 1 || output > 16000) throw new AIBudgetError();
-  const messages = typeof body.input === "string" ? [{ role: "user", content: body.input }] : body.input;
-  if (!Array.isArray(messages) || messages.length < 1 || messages.length > 30) throw new AIBudgetError();
-  for (const item of messages) {
-    if (!item || typeof item !== "object" || !("role" in item) || !["system", "developer", "user", "assistant"].includes(String(item.role)) || !("content" in item) || typeof item.content !== "string" || Object.keys(item).some(key => !["role", "content"].includes(key))) throw new AIBudgetError();
+
+  const rawInput = body.input as unknown;
+  const rawMessages: unknown[] = typeof rawInput === "string"
+    ? [{ role: "user", content: rawInput }]
+    : Array.isArray(rawInput) ? rawInput : [];
+  if (!rawMessages.length || rawMessages.length > 30) throw new AIBudgetError();
+
+  let imageCount = 0;
+  const budgetMessages: Array<{ role: string; content: unknown }> = [];
+  for (const raw of rawMessages) {
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) throw new AIBudgetError();
+    const item = raw as Record<string, unknown>;
+    const role = item.role;
+    const content = item.content;
+    if (typeof role !== "string" || !["system", "developer", "user", "assistant"].includes(role) ||
+      content === undefined || Object.keys(item).some(key => !["role", "content"].includes(key))) throw new AIBudgetError();
+    if (typeof content === "string") {
+      budgetMessages.push({ role, content });
+      continue;
+    }
+    if (role !== "user" || !Array.isArray(content) || content.length > 3) throw new AIBudgetError();
+    const safeParts: Array<{ type: string; text?: string }> = [];
+    for (const rawPart of content) {
+      if (!rawPart || typeof rawPart !== "object" || Array.isArray(rawPart)) throw new AIBudgetError();
+      const part = rawPart as Record<string, unknown>;
+      if (part.type === "input_text" && typeof part.text === "string" &&
+        Object.keys(part).every(key => ["type", "text"].includes(key))) {
+        safeParts.push({ type: "input_text", text: part.text });
+      } else if (part.type === "input_image" && typeof part.image_url === "string" &&
+        part.image_url.length <= 270000 &&
+        /^data:image\\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(part.image_url) &&
+        (part.detail === undefined || ["auto", "low", "high"].includes(String(part.detail))) &&
+        Object.keys(part).every(key => ["type", "image_url", "detail"].includes(key)) &&
+        imageCount === 0) {
+        imageCount++;
+        safeParts.push({ type: "input_image", text: "[bounded 1200px JPEG image]" });
+      } else {
+        throw new AIBudgetError();
+      }
+    }
+    budgetMessages.push({ role, content: safeParts });
   }
-  // Byte-level tokenization cannot consume more tokens than UTF-8 bytes. Reserve
-  // twice the entire serialized request plus generous framing and full output
-  // (including reasoning). Failed/aborted requests NEVER release reservations.
-  const reserved = Buffer.byteLength(JSON.stringify(body), "utf8") * 2 + 8192 + messages.length * 512 + output;
+  // Image bytes are not tokens. Replace validated base64 with a fixed 50k-token
+  // worst-case reserve; the client caps images to 1200px and 190 KB JPEG.
+  const budgetBody = { ...body, input: budgetMessages };
+  const reserved = Buffer.byteLength(JSON.stringify(budgetBody), "utf8") * 2 +
+    imageCount * 50000 + 8192 + budgetMessages.length * 512 + output;
   if (reserved > 300000) throw new AIBudgetError();
   return reserved;
 }
