@@ -44,7 +44,7 @@ export async function POST(request: Request) {
       typeof body.request_id !== "string" ||
       typeof body.message !== "string" ||
       body.message.length > 6000 ||
-      (body.image !== undefined && (typeof body.image !== "string" || body.image.length > 270000 || !/^data:image\/webp;base64,[A-Za-z0-9+/=]+$/.test(body.image))) ||
+      (body.image !== undefined && (typeof body.image !== "string" || body.image.length > 270000 || !/^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(body.image))) ||
       ![
         "message",
         "hint1",
@@ -140,6 +140,13 @@ export async function POST(request: Request) {
       { headers: { "Cache-Control": "no-store" } },
     );
   } catch (error) {
+    const providerError = error as { status?: unknown; code?: unknown; type?: unknown; name?: unknown };
+    console.error("[ai.teacher] request failed", {
+      status: typeof providerError?.status === "number" ? providerError.status : undefined,
+      code: typeof providerError?.code === "string" ? providerError.code : undefined,
+      type: typeof providerError?.type === "string" ? providerError.type : undefined,
+      name: error instanceof Error ? error.name : "UnknownError",
+    });
     if (turn)
       try {
         await rpc("tutor.fail", {
@@ -154,7 +161,11 @@ export async function POST(request: Request) {
           ? "Cavab dayandırıldı."
           : error instanceof SyntaxError
             ? "Düzgün JSON göndər."
-            : "AI cavabı alınmadı. Mesajı itirmədən yenidən cəhd edə bilərsən.",
+            : turn?.image && providerError.status === 400
+              ? "Şəkil formatı oxunmadı. Şəkli JPG və ya PNG kimi yenidən əlavə et."
+              : providerError.status === 401 || providerError.status === 403
+                ? "AI xidməti hazırda qoşula bilmir. Bir az sonra yenidən yoxla."
+                : "AI cavabı alınmadı. Mesajı itirmədən yenidən cəhd edə bilərsən.",
       },
       {
         status: request.signal.aborted
